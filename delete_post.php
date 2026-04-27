@@ -8,36 +8,44 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 if (isset($_GET['id'])) {
-    $post_id = (int)$_GET['id']; // Cast to int for security
-    $user_id = $_SESSION['user_id'];
+    $post_id = (int)$_GET['id'];
+    $current_user_id = $_SESSION['user_id'];
+    $current_user_role = $_SESSION['role'];
 
-    // 2. Authorization Check: Does this post belong to the logged-in user?
-    $check_sql = "SELECT image FROM posts WHERE id = $post_id AND author_id = $user_id";
-    $result = $conn->query($check_sql);
+    // 2. Fetch post data (including author_id and image name)
+    $post_query = $conn->query("SELECT author_id, image FROM posts WHERE id = $post_id");
+    $post = $post_query->fetch_assoc();
 
-    if ($result && $result->num_rows > 0) {
-        $post = $result->fetch_assoc();
-
-        // 3. File System Clean-up: Delete the image from the folder
-        if (!empty($post['image']) && $post['image'] != 'default.jpg') {
-            $file_path = "uploads/" . $post['image'];
-            if (file_exists($file_path)) {
-                unlink($file_path);
+    if ($post) {
+        // 3. THE CRITICAL CHECK: Allow if User is Owner OR User is Admin (Role 1)
+        if ($post['author_id'] == $current_user_id || $current_user_role == 1) {
+            
+            // 4. File System Clean-up: Delete the image from the uploads folder
+            if (!empty($post['image']) && $post['image'] != 'default.jpg') {
+                $file_path = "uploads/" . $post['image'];
+                if (file_exists($file_path)) {
+                    unlink($file_path);
+                }
             }
-        }
 
-        // 4. Database Clean-up: Delete the post record
-        $conn->query("DELETE FROM posts WHERE id = $post_id");
-        
-        header("Location: index.php?msg=PostDeleted");
-        exit();
+            // 5. Database Clean-up: Delete the post record
+            if ($conn->query("DELETE FROM posts WHERE id = $post_id")) {
+                header("Location: dashboard.php?msg=PostDeleted");
+                exit();
+            } else {
+                echo "Error deleting record: " . $conn->error;
+            }
+
+        } else {
+            // Unauthorized for regular users trying to delete others' content
+            die("Unauthorized Action: You can only delete your own posts.");
+        }
     } else {
-        // This happens if the ID is wrong OR someone is trying to delete another person's post
-        die("Unauthorized Action: You can only delete your own posts.");
+        die("Post not found.");
     }
 }
 
 // Redirect back if no ID was provided
-header("Location: index.php");
+header("Location: dashboard.php");
 exit();
 ?>
